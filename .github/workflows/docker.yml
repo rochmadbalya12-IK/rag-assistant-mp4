@@ -1,0 +1,79 @@
+name: Build, push, and verify Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Lewati build/push, hanya jalankan verifikasi pull + run"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+env:
+  IMAGE_NAME: rag-assistant
+  IMAGE_TAG: v1
+
+jobs:
+  build-and-push:
+    if: ${{ inputs.verify_only != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login ke Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build dan push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  verify-fresh-pull:
+    # Runner baru yang BELUM login ke Docker Hub dan belum punya image apa pun:
+    # kalau pull berhasil, berarti repository benar-benar Public.
+    needs: build-and-push
+    if: ${{ always() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      LLM_MODEL: openrouter/free
+    steps:
+      - name: Image belum ada di mesin ini
+        run: |
+          echo "== docker images (sebelum pull) =="
+          docker images
+          echo "== docker login status: tidak login =="
+
+      - name: docker pull dari Docker Hub (tanpa login, tanpa source code)
+        run: docker pull ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+
+      - name: Jalankan --demo (4 skenario test)
+        run: |
+          set -o pipefail
+          docker run --rm -e OPENROUTER_API_KEY -e LLM_MODEL \
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} --demo 2>&1 | tee demo.log
+          {
+            echo '## Bukti: docker pull dari nol + docker run --demo'
+            echo '```'
+            cat demo.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-log
+          path: demo.log
