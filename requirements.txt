@@ -1,0 +1,5 @@
+openai>=1.50.0,<3
+numpy>=1.26,<3
+fastembed>=0.4.0
+pypdf>=4.0
+python-dotenv>=1.0
