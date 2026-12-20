@@ -55,7 +55,8 @@ def show(ans, show_chunks=True):
     print(f"--- Status: {status} ---")
     print(f"Jawaban    : {ans.text}")
     if ans.sources:
-        print(f"Sumber     : {"; ".join(ans.sources)}")
+        sumber = "; ".join(ans.sources)
+        print(f"Sumber     : {sumber}")
 
 
 def main():
